@@ -161,13 +161,26 @@ app.get("/chats/:chatId", async c => {
         const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 100);
         const beforeRaw = c.req.query("before");
         const before = beforeRaw && !Number.isNaN(Date.parse(beforeRaw)) ? new Date(beforeRaw) : null;
+        const beforeIdRaw = c.req.query("beforeId");
+        const beforeId = beforeIdRaw && isValidUuid(beforeIdRaw) ? beforeIdRaw : null;
 
+        // the composite cursor keeps rows that share a timestamp from being skipped
         const rows = await sql<MessageRow[]>`
             select id, channel_id, author_actor_id, content, created_at, edited_at
             from "v2".messages
             where channel_id = ${chatId}::uuid
               and deleted_at is null
-              and (${before}::timestamptz is null or created_at < ${before}::timestamptz)
+              and (
+                ${before}::timestamptz is null
+                or (
+                  ${beforeId}::uuid is null
+                  and created_at < ${before}::timestamptz
+                )
+                or (
+                  ${beforeId}::uuid is not null
+                  and (created_at, id) < (${before}::timestamptz, ${beforeId}::uuid)
+                )
+              )
             order by created_at desc, id desc
             limit ${limit}
         `;

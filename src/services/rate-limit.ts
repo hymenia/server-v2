@@ -15,16 +15,28 @@ function prune(now: number): void {
     }
 }
 
+// forwarding headers are only meaningful behind a proxy that sets them,
+// otherwise any client can pick its own rate-limit bucket
+const TRUST_PROXY = Deno.env.get("TRUST_PROXY") === "1";
+
 export function clientIp(c: Context): string {
-    const forwarded = c.req.header("x-forwarded-for");
+    if (TRUST_PROXY) {
+        const forwarded = c.req.header("x-forwarded-for");
 
-    if (forwarded) {
-        const first = forwarded.split(",")[0]?.trim();
-        if (first) return first;
+        if (forwarded) {
+            // the rightmost entry is the one appended by the nearest proxy
+            const last = forwarded
+                .split(",")
+                .map(value => value.trim())
+                .filter(Boolean)
+                .at(-1);
+
+            if (last) return last;
+        }
+
+        const real = c.req.header("x-real-ip");
+        if (real?.trim()) return real.trim();
     }
-
-    const real = c.req.header("x-real-ip");
-    if (real) return real.trim();
 
     const conn = (c.env as { connInfo?: { remoteAddr?: { hostname?: string } } } | undefined)?.connInfo;
     return conn?.remoteAddr?.hostname ?? "unknown";

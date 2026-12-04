@@ -4,7 +4,7 @@ import { SERVER_ORIGIN } from "../../config/server.ts";
 import { sql } from "../../db/client.ts";
 import { getAuthUser } from "../../services/auth.ts";
 import { createSignedEvent } from "../../services/federation.ts";
-import { hasPermission, PERMISSIONS } from "../../services/permissions.ts";
+import { hasPermission, hasPermissionTx, PERMISSIONS } from "../../services/permissions.ts";
 
 const app = new Hono();
 
@@ -95,8 +95,10 @@ async function readBody(c: Context): Promise<ChatBody | null> {
     }
 }
 
-async function isSpaceMember(spaceId: string, actorId: string): Promise<boolean> {
-    const rows = await sql`
+async function isSpaceMember(spaceId: string, actorId: string, tx?: unknown): Promise<boolean> {
+    const db = (tx ?? sql) as (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
+
+    const rows = await db`
         select 1
         from "v2".space_members
         where space_id = ${spaceId}::uuid
@@ -395,12 +397,12 @@ app.patch("/chats/:chatId", async c => {
             const current = rows[0];
             if (!current) return null;
 
-            if (!(await isSpaceMember(current.space_id, auth.actor.id))) {
+            if (!(await isSpaceMember(current.space_id, auth.actor.id, tx))) {
                 return null;
             }
 
-            if (!(await hasPermission(current.space_id, auth.actor.id, PERMISSIONS.channelsManage))) {
-                return null;
+            if (!(await hasPermissionTx(tx, current.space_id, auth.actor.id, PERMISSIONS.channelsManage))) {
+                throw new ForbiddenError("Not allowed to update this chat");
             }
 
             const space = await tx`
@@ -505,12 +507,12 @@ app.delete("/chats/:chatId", async c => {
             const chat = rows[0];
             if (!chat) return null;
 
-            if (!(await isSpaceMember(chat.space_id, auth.actor.id))) {
+            if (!(await isSpaceMember(chat.space_id, auth.actor.id, tx))) {
                 return null;
             }
 
-            if (!(await hasPermission(chat.space_id, auth.actor.id, PERMISSIONS.channelsManage))) {
-                return null;
+            if (!(await hasPermissionTx(tx, chat.space_id, auth.actor.id, PERMISSIONS.channelsManage))) {
+                throw new ForbiddenError("Not allowed to delete this chat");
             }
 
             const space = await tx`

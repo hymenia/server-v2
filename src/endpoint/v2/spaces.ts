@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { SERVER_ORIGIN } from "../../config/server.ts";
 import { sql } from "../../db/client.ts";
-import { readToken as sharedReadToken } from "../../services/auth.ts";
+import { getAuthUser } from "../../services/auth.ts";
 import { createSignedEvent } from "../../services/federation.ts";
 import {
     DEFAULT_ROLE_PERMISSIONS,
@@ -14,22 +14,6 @@ import {
 const app = new Hono();
 
 const MAX_BODY_SIZE = 16 * 1024;
-
-interface PublicUser {
-    id: string;
-    username: string;
-    email: string;
-}
-
-interface ActorRow {
-    id: string;
-    actor_uri: string;
-}
-
-interface AuthUser {
-    user: PublicUser;
-    actor: ActorRow;
-}
 
 interface SpaceRow {
     id: string;
@@ -70,47 +54,6 @@ function toSpaceDto(row: SpaceRow) {
         createdAt: new Date(row.created_at).toISOString(),
         updatedAt: new Date(row.updated_at).toISOString(),
     };
-}
-
-function readToken(c: Context): string | null {
-    return sharedReadToken(c);
-}
-
-async function hash(value: string): Promise<string> {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function getAuthUser(c: Context): Promise<AuthUser | null> {
-    const token = readToken(c);
-    if (!token) return null;
-
-    const tokenHash = await hash(token);
-
-    const users = await sql<PublicUser[]>`
-        SELECT u.id, u.username, u.email
-        FROM public.sessions s
-        JOIN public.users u ON u.id = s.user_id
-        WHERE s.token_hash = ${tokenHash}
-          AND s.expires_at > NOW()
-        LIMIT 1
-    `;
-
-    const user = users[0];
-    if (!user) return null;
-
-    const actors = await sql<ActorRow[]>`
-        SELECT id, actor_uri
-        FROM "v2".actors
-        WHERE local_user_id = ${user.id}
-          AND is_active = TRUE
-        LIMIT 1
-    `;
-
-    const actor = actors[0];
-    if (!actor) return null;
-
-    return { user, actor };
 }
 
 function isValidUuid(value: string): boolean {

@@ -24,6 +24,9 @@ function readSecrets(): AltchaSecrets | null {
 
 let warned = false;
 
+// a missing secret must not silently disable the captcha in production
+const REQUIRE_CAPTCHA = Deno.env.get("DENO_ENV") === "production";
+
 export function altchaEnabled(): boolean {
     const secrets = readSecrets();
 
@@ -72,9 +75,10 @@ function decodePayload(payload: string): { challenge: unknown; solution: unknown
 export async function verifyAltchaPayload(payload: unknown): Promise<boolean> {
     const secrets = readSecrets();
 
-    // no secret configured means captcha is off, not that every request fails
+    // with no secret there is nothing to verify against: refuse in production,
+    // allow in development so local signups still work
     if (!secrets) {
-        return true;
+        return !REQUIRE_CAPTCHA;
     }
 
     if (typeof payload !== "string" || payload.length === 0 || payload.length > 8192) {

@@ -135,6 +135,11 @@ app.patch("/:username/roles", async c => {
             return c.json({ error: "Invalid username" }, 400);
         }
 
+        // a developer must not be able to widen their own access
+        if (username === auth.user.username.toLowerCase()) {
+            return c.json({ error: "You cannot change your own roles" }, 403);
+        }
+
         let body: unknown;
         try {
             body = await c.req.json();
@@ -150,6 +155,12 @@ app.patch("/:username/roles", async c => {
         const roles = [...new Set(rawRoles)];
         if (roles.some(role => typeof role !== "string" || !GLOBAL_ROLES.has(role))) {
             return c.json({ error: "Roles must be an array containing only verified, developer or contributor" }, 400);
+        }
+
+        // granting developer is an admin action, otherwise any developer can just slap more on
+        // in your case there might be someone who cannot be trusted so
+        if (roles.includes("developer") && !(me[0]?.global_roles ?? []).includes("admin")) {
+            return c.json({ error: "Only an admin can grant the developer role" }, 403);
         }
 
         const rows = await sql<{ username: string; display_name: string | null; global_roles: string[] }[]>`

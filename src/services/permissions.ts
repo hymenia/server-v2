@@ -26,12 +26,17 @@ export const DEFAULT_ROLE_PERMISSIONS: PermissionId[] = [
 // the creator gets everything
 export const OWNER_ROLE_PERMISSIONS: PermissionId[] = Object.values(PERMISSIONS);
 
-export async function hasPermission(
+type QueryTag = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
+
+export async function hasPermissionTx(
+    tx: unknown,
     spaceId: string,
     actorId: string,
     permissionId: PermissionId,
 ): Promise<boolean> {
-    const rows = await sql`
+    const db = tx as QueryTag;
+
+    const rows = await db`
         SELECT 1
         FROM "v2".space_members m
         JOIN "v2".space_member_roles mr
@@ -46,6 +51,14 @@ export async function hasPermission(
     `;
 
     return rows.length > 0;
+}
+
+export async function hasPermission(
+    spaceId: string,
+    actorId: string,
+    permissionId: PermissionId,
+): Promise<boolean> {
+    return await hasPermissionTx(sql, spaceId, actorId, permissionId);
 }
 
 export async function grantRolePermissions(
