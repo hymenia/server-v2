@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { SERVER_ORIGIN } from "../../config/server.ts";
 import { sql } from "../../db/client.ts";
+import { readToken as sharedReadToken } from "../../services/auth.ts";
 import { createSignedEvent } from "../../services/federation.ts";
 import {
     DEFAULT_ROLE_PERMISSIONS,
@@ -12,7 +13,6 @@ import {
 
 const app = new Hono();
 
-const COOKIE = "__Host-hymenia_session";
 const MAX_BODY_SIZE = 16 * 1024;
 
 interface PublicUser {
@@ -73,16 +73,7 @@ function toSpaceDto(row: SpaceRow) {
 }
 
 function readToken(c: Context): string | null {
-    const cookie = c.req.header("Cookie") ?? "";
-    const prefix = COOKIE + "=";
-
-    const item = cookie
-        .split(";")
-        .map(v => v.trim())
-        .find(v => v.startsWith(prefix));
-
-    const token = item?.slice(prefix.length);
-    return token && /^[0-9a-f]{64}$/.test(token) ? token : null;
+    return sharedReadToken(c);
 }
 
 async function hash(value: string): Promise<string> {

@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { SERVER_DOMAIN, SERVER_ORIGIN } from "../../config/server.ts";
 import { sql } from "../../db/client.ts";
 import { createAltchaChallenge, verifyAltchaPayload } from "../../services/altcha.ts";
-import { COOKIE, findUser, hash, type PublicUser, readToken } from "../../services/auth.ts";
+import { cookieHeader, findUser, hash, type PublicUser, readToken } from "../../services/auth.ts";
 import { createEmailVerification, verifyEmail } from "../../services/email.ts";
 import { hashPassword, isBcryptHash, verifyPassword } from "../../services/password.ts";
 import { rateLimit } from "../../services/rate-limit.ts";
@@ -43,14 +43,11 @@ function randomToken(): string {
 }
 
 function setCookie(c: Context, token: string) {
-    c.header(
-        "Set-Cookie",
-        `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`,
-    );
+    c.header("Set-Cookie", cookieHeader(token, SESSION_DAYS * 86400));
 }
 
 function clearCookie(c: Context) {
-    c.header("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+    c.header("Set-Cookie", cookieHeader("", 0));
 }
 
 async function createSession(c: Context, userId: string): Promise<void> {

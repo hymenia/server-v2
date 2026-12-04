@@ -5,6 +5,31 @@ import { addSocket, removeSocket } from "./services/hub.ts";
 
 const app = new Hono();
 
+const ALLOWED_ORIGINS = (Deno.env.get("ALLOWED_ORIGINS") ?? "http://localhost:5173")
+    .split(",")
+    .map(origin => origin.trim())
+    .filter(Boolean);
+
+// the client is served from another origin, so cookies need credentials cors
+app.use("*", async (c, next) => {
+    const origin = c.req.header("Origin");
+
+    if (origin && ALLOWED_ORIGINS.includes(origin)) {
+        c.header("Access-Control-Allow-Origin", origin);
+        c.header("Access-Control-Allow-Credentials", "true");
+        c.header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
+        c.header("Access-Control-Allow-Headers", "Content-Type, X-Hymenia-Signature");
+        c.header("Access-Control-Max-Age", "600");
+        c.header("Vary", "Origin");
+    }
+
+    if (c.req.method === "OPTIONS") {
+        return c.body(null, 204);
+    }
+
+    await next();
+});
+
 async function routeEndpoints(app: Hono, dir: URL, base = ""): Promise<void> {
     const entries = [];
 
@@ -39,10 +64,6 @@ async function routeEndpoints(app: Hono, dir: URL, base = ""): Promise<void> {
 }
 
 await routeEndpoints(app, new URL("./endpoint/", import.meta.url));
-
-const ALLOWED_ORIGINS = (Deno.env.get("ALLOWED_ORIGINS") ?? "http://localhost:5173")
-    .split(",")
-    .map(origin => origin.trim());
 
 const ws = new Hono<{ Variables: { auth: AuthUser } }>();
 

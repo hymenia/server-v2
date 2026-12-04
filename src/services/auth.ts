@@ -1,7 +1,18 @@
 import type { Context } from "hono";
 import { sql } from "../db/client.ts";
 
-export const COOKIE = "__Host-hymenia_session";
+// __Host- requires the secure flag, so a plain http deployment uses the bare name
+const SECURE = (Deno.env.get("PUBLIC_BASE_URL") ?? "").startsWith("https://");
+
+export const COOKIE = SECURE ? "__Host-hymenia_session" : "hymenia_session";
+
+// both names are read so a cookie set before a scheme change still resolves
+const COOKIE_NAMES = ["__Host-hymenia_session", "hymenia_session"];
+
+export function cookieHeader(token: string, maxAge: number): string {
+    const secure = SECURE ? "; Secure" : "";
+    return `${COOKIE}=${token}; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=${maxAge}`;
+}
 
 export interface PublicUser {
     id: string;
@@ -21,15 +32,21 @@ export interface AuthUser {
 
 export function readToken(c: Context): string | null {
     const cookie = c.req.header("Cookie") ?? "";
-    const prefix = COOKIE + "=";
 
-    const item = cookie
+    const pairs = cookie
         .split(";")
         .map(v => v.trim())
-        .find(v => v.startsWith(prefix));
+        .filter(Boolean);
 
-    const token = item?.slice(prefix.length);
-    return token && /^[0-9a-f]{64}$/.test(token) ? token : null;
+    for (const name of COOKIE_NAMES) {
+        const prefix = name + "=";
+        const item = pairs.find(v => v.startsWith(prefix));
+        const token = item?.slice(prefix.length);
+
+        if (token && /^[0-9a-f]{64}$/.test(token)) return token;
+    }
+
+    return null;
 }
 
 export async function hash(value: string): Promise<string> {

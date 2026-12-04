@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { sql } from "../../db/client.ts";
-import { getAuthUser } from "../../services/auth.ts";
+import { cookieHeader, getAuthUser } from "../../services/auth.ts";
 import { isDisposableEmail } from "../../services/disposable-email.ts";
 import { createEmailVerification, verifyEmailForUser } from "../../services/email.ts";
 import { createSignedEvent } from "../../services/federation.ts";
@@ -302,7 +302,7 @@ app.post("/delete", rateLimit({ bucket: "account-delete", limit: 5, windowMs: 15
             await tx`delete from users where id = ${auth.user.id}::uuid`;
         });
 
-        c.header("Set-Cookie", "__Host-hymenia_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+        c.header("Set-Cookie", cookieHeader("", 0));
         c.header("Cache-Control", "no-store");
         return c.json({ message: "Account deleted successfully" });
     } catch (error) {
