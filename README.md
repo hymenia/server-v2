@@ -38,3 +38,17 @@ Check types:
 ```bash
 deno task check
 ```
+
+## Presence
+
+`GET /v2/presence` returns presence for local users who share a space with the
+authenticated user. `PATCH /v2/presence` accepts `{"status":"Focus"}` to enable
+Focus, or `{"status":"Online"}` to return to automatic presence.
+
+Online and Offline are derived from Websocket connections. Connected users
+become Inactive after 10 minutes without client activity, while Focus overrides
+Online/Inactive while connected and is retained for the next connection.
+WebSocket clients receive `presence.snapshot` and `presence.updated` events and
+should send `{"type":"activity"}` when the user interacts with the app.
+
+I figured I might start documenting what I add that's new / different from v1

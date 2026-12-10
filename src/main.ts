@@ -2,6 +2,7 @@ import { serveStatic, upgradeWebSocket } from "@hono/deno";
 import { Hono } from "hono";
 import { type AuthUser, getAuthUser } from "./services/auth.ts";
 import { addSocket, removeSocket } from "./services/hub.ts";
+import { actorConnected, actorDisconnected, recordActivity } from "./services/presence.ts";
 
 const app = new Hono();
 
@@ -86,12 +87,37 @@ ws.get(
         return {
             onOpen(_event, socket) {
                 addSocket(auth.actor.id, socket);
+                void actorConnected(auth.actor.id, socket)
+                    .catch(error => console.error("Presence connection update failed:", error));
             },
             onClose(_event, socket) {
-                removeSocket(auth.actor.id, socket);
+                if (removeSocket(auth.actor.id, socket)) {
+                    void actorDisconnected(auth.actor.id)
+                        .catch(error => console.error("Presence disconnection update failed:", error));
+                }
             },
             onMessage(event, socket) {
-                if (event.data === "ping") socket.send("pong");
+                if (event.data === "ping") {
+                    socket.send("pong");
+                    return;
+                }
+
+                if (typeof event.data !== "string") return;
+                let message: unknown;
+                try {
+                    message = JSON.parse(event.data);
+                } catch {
+                    return;
+                }
+
+                if (
+                    typeof message === "object" &&
+                    message !== null &&
+                    (message as { type?: unknown }).type === "activity"
+                ) {
+                    void recordActivity(auth.actor.id)
+                        .catch(error => console.error("Presence activity update failed:", error));
+                }
             },
         };
     }),

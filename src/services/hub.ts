@@ -6,13 +6,26 @@ export function addSocket(actorId: string, ws: WSContext) {
     let set = sockets.get(actorId);
     if (!set) sockets.set(actorId, (set = new Set()));
     set.add(ws);
+    return set.size === 1;
 }
 
 export function removeSocket(actorId: string, ws: WSContext) {
     const set = sockets.get(actorId);
-    if (!set) return;
+    if (!set) return false;
     set.delete(ws);
-    if (set.size === 0) sockets.delete(actorId);
+    if (set.size === 0) {
+        sockets.delete(actorId);
+        return true;
+    }
+    return false;
+}
+
+export function isActorConnected(actorId: string): boolean {
+    return (sockets.get(actorId)?.size ?? 0) > 0;
+}
+
+export function getConnectedActorIds(): string[] {
+    return [...sockets.keys()];
 }
 
 export function sendToActors(actorIds: string[], type: string, data: unknown) {
