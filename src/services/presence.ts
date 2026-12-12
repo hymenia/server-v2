@@ -89,7 +89,7 @@ export async function actorConnected(actorId: string, socket: WSContext): Promis
 
     const presences = await snapshotFor(actorId);
     if (!isActorConnected(actorId)) return;
-    socket.send(JSON.stringify({ type: "presence.snapshot", data: { presences } }));
+    socket.send(JSON.stringify({ type: "presence.snapshot", data: { actorId, presences } }));
     await publishStatus(actorId);
 }
 

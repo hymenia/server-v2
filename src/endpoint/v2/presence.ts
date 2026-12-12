@@ -11,7 +11,7 @@ app.get("/", async c => {
 
         const presences = await getVisiblePresences(auth.actor.id);
         c.header("Cache-Control", "no-store");
-        return c.json({ presences });
+        return c.json({ actorId: auth.actor.id, presences });
     } catch (error) {
         console.error("Presence lookup failed:", error);
         return c.json({ error: "Could not load presence" }, 500);
@@ -40,7 +40,7 @@ app.patch("/", async c => {
         const current = presences.find(presence => presence.actorId === auth.actor.id);
 
         c.header("Cache-Control", "no-store");
-        return c.json({ status: current?.status ?? "Offline" });
+        return c.json({ actorId: auth.actor.id, status: current?.status ?? "Offline" });
     } catch (error) {
         console.error("Presence update failed:", error);
         return c.json({ error: "Could not update presence" }, 500);
