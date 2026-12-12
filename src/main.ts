@@ -19,7 +19,10 @@ app.use("*", async (c, next) => {
         c.header("Access-Control-Allow-Origin", origin);
         c.header("Access-Control-Allow-Credentials", "true");
         c.header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
-        c.header("Access-Control-Allow-Headers", "Content-Type, X-Hymenia-Signature, X-File-Name, X-File-Type");
+        c.header(
+            "Access-Control-Allow-Headers",
+            "Authorization, Content-Type, X-Hymenia-Signature, X-File-Name, X-File-Type",
+        );
         c.header("Access-Control-Max-Age", "600");
         c.header("Vary", "Origin");
     }
@@ -65,6 +68,7 @@ async function routeEndpoints(app: Hono, dir: URL, base = ""): Promise<void> {
 }
 
 await routeEndpoints(app, new URL("./endpoint/", import.meta.url));
+await routeEndpoints(app, new URL("./endpoint/v2/", import.meta.url), "/api");
 
 const ws = new Hono<{ Variables: { auth: AuthUser } }>();
 
@@ -126,6 +130,13 @@ ws.get(
 app.route("/", ws);
 
 app.get("/static/*", serveStatic({ root: "./" }));
+
+app.notFound(c => {
+    if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
+        return c.json({ error: "Not implemented", code: "NOT_IMPLEMENTED" }, 501);
+    }
+    return c.text("Not Found", 404);
+});
 
 const port = Number(Deno.env.get("PORT") ?? "9071");
 

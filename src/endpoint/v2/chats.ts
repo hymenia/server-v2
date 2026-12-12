@@ -40,6 +40,7 @@ interface ChatRow {
 
 interface ChatBody {
     name?: unknown;
+    type?: unknown;
     description?: unknown;
     parentId?: unknown;
     position?: unknown;
@@ -57,6 +58,7 @@ function toChatDto(row: ChatRow) {
     return {
         id: row.id,
         spaceId: row.space_id,
+        type: "text",
         parentId: row.parent_id,
         name: row.name,
         description: row.description,
@@ -301,6 +303,13 @@ app.post("/spaces/:spaceId/chats", async c => {
         const body = await readBody(c);
         if (!body) {
             return c.json({ error: "Invalid request body" }, 400);
+        }
+
+        if (body.type !== undefined && body.type !== "text" && body.type !== "voice") {
+            return c.json({ error: "Invalid chat type" }, 400);
+        }
+        if (body.type === "voice") {
+            return c.json({ error: "Voice chats are not implemented", code: "NOT_IMPLEMENTED" }, 501);
         }
 
         const name = typeof body.name === "string" ? body.name.trim() : "";

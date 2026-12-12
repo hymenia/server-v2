@@ -26,6 +26,7 @@ interface RegisterBody {
 
 interface LoginBody {
     login?: unknown;
+    username?: unknown;
     password?: unknown;
     altcha?: unknown;
 }
@@ -50,7 +51,7 @@ function clearCookie(c: Context) {
     c.header("Set-Cookie", cookieHeader("", 0));
 }
 
-async function createSession(c: Context, userId: string): Promise<void> {
+async function createSession(c: Context, userId: string): Promise<string> {
     const token = randomToken();
 
     await sql`
@@ -63,6 +64,7 @@ async function createSession(c: Context, userId: string): Promise<void> {
   `;
 
     setCookie(c, token);
+    return token;
 }
 
 // GET /v2/auth/altcha/challenge
@@ -203,7 +205,11 @@ auth.post("/login", rateLimit({ bucket: "login", limit: 10, windowMs: 15 * 60 * 
         return c.json({ error: "Invalid JSON" }, 400);
     }
 
-    const loginInput = typeof body?.login === "string" ? body.login : "";
+    const loginInput = typeof body?.login === "string"
+        ? body.login
+        : typeof body?.username === "string"
+        ? body.username
+        : "";
     const password = typeof body?.password === "string" ? body.password : "";
 
     if (loginInput.trim().length === 0 || loginInput.length > 254 || password.length > 1024) {
@@ -256,11 +262,12 @@ auth.post("/login", rateLimit({ bucket: "login", limit: 10, windowMs: 15 * 60 * 
             );
         }
 
-        await createSession(c, user.id);
+        const token = await createSession(c, user.id);
 
         c.header("Cache-Control", "no-store");
 
         return c.json({
+            token,
             user: {
                 id: user.id,
                 username: user.username,

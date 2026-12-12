@@ -274,7 +274,12 @@ app.get("/", async c => {
         `;
 
         c.header("Cache-Control", "no-store");
-        return c.json({ spaces: spaces.map(toSpaceDto) });
+        return c.json({
+            spaces: spaces.map(space => ({
+                ...toSpaceDto(space),
+                role: space.owner_actor_id === auth.actor.id ? "owner" : "member",
+            })),
+        });
     } catch (error) {
         console.error("Space list failed:", error);
         return c.json({ error: "Could not load spaces" }, 500);

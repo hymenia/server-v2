@@ -39,6 +39,12 @@ Check types:
 deno task check
 ```
 
+## Notes on v1
+
+Implemented v2 endpoints are also mounted under `/api` for v1.
+Requests to unimplemented `/api` routes return JSON with HTTP 501 and code
+`NOT_IMPLEMENTED`. The native `/v2` routes remain available.
+
 ## Presence
 
 `GET /v2/presence` returns presence for local users who share a space with the

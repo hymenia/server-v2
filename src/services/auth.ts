@@ -46,6 +46,17 @@ export function readToken(c: Context): string | null {
         if (token && /^[0-9a-f]{64}$/.test(token)) return token;
     }
 
+    const authorization = c.req.header("Authorization") ?? "";
+    const bearer = authorization.match(/^Bearer ([0-9a-f]{64})$/i)?.[1];
+    if (bearer) return bearer;
+
+    const websocketProtocols = c.req.header("Sec-WebSocket-Protocol") ?? "";
+    const websocketToken = websocketProtocols
+        .split(",")
+        .map(protocol => protocol.trim())
+        .find(protocol => /^[0-9a-f]{64}$/i.test(protocol));
+    if (websocketToken) return websocketToken;
+
     return null;
 }
 

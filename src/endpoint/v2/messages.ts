@@ -61,6 +61,29 @@ app.post("/chats/:chatId", async c => {
             return c.json({ error: "Invalid content" }, 400);
         }
 
+        const replyToId = (body as { replyToId?: unknown })?.replyToId;
+        if (replyToId !== undefined && replyToId !== null) {
+            return c.json({ error: "Message replies are not implemented", code: "NOT_IMPLEMENTED" }, 501);
+        }
+
+        const accountRows = await sql<{ email_verified_at: string | Date | null; moderation_status: number }[]>`
+            SELECT email_verified_at, moderation_status
+            FROM users
+            WHERE id = ${auth.user.id}::uuid
+            LIMIT 1
+        `;
+        const account = accountRows[0];
+        if (!account) return c.json({ error: "Not authenticated" }, 401);
+        if (account.moderation_status === 1) {
+            return c.json({ error: "Your account is limited. You cannot perform this action." }, 403);
+        }
+        if (
+            Deno.env.get("DISABLE_EMAIL_VERIFICATION")?.trim().toLowerCase() !== "true" &&
+            !account.email_verified_at
+        ) {
+            return c.json({ error: "Email verification required to send messages" }, 403);
+        }
+
         const rows = await sql<MessageRow[]>`
             insert into "v2".messages (id, channel_id, author_actor_id, content)
             values (${crypto.randomUUID()}::uuid, ${chatId}::uuid, ${auth.actor.id}::uuid, ${content})
@@ -128,18 +151,21 @@ app.get("/chats/:chatId", async c => {
                 )
               )
             order by created_at desc, id desc
-            limit ${limit}
+            limit ${limit + 1}
         `;
 
+        const hasMore = rows.length > limit;
+        const pageRows = hasMore ? rows.slice(0, limit) : rows;
         c.header("Cache-Control", "no-store");
         const [authors, attachments] = await Promise.all([
-            loadAuthors(rows.map(row => row.author_actor_id)),
-            attachmentsByMessageIds(rows.map(row => row.id)),
+            loadAuthors(pageRows.map(row => row.author_actor_id)),
+            attachmentsByMessageIds(pageRows.map(row => row.id)),
         ]);
         return c.json({
-            messages: rows.map(row =>
+            messages: pageRows.map(row =>
                 toMessageDto(row, authors.get(row.author_actor_id), attachments.get(row.id))
             ),
+            hasMore,
         });
     } catch (error) {
         console.error("Message list failed:", error);
