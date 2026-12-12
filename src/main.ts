@@ -19,7 +19,7 @@ app.use("*", async (c, next) => {
         c.header("Access-Control-Allow-Origin", origin);
         c.header("Access-Control-Allow-Credentials", "true");
         c.header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
-        c.header("Access-Control-Allow-Headers", "Content-Type, X-Hymenia-Signature");
+        c.header("Access-Control-Allow-Headers", "Content-Type, X-Hymenia-Signature, X-File-Name, X-File-Type");
         c.header("Access-Control-Max-Age", "600");
         c.header("Vary", "Origin");
     }

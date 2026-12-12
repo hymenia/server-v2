@@ -3,7 +3,19 @@ import { Hono } from "hono";
 import { SERVER_ORIGIN } from "../../config/server.ts";
 import { sql } from "../../db/client.ts";
 import { getAuthUser } from "../../services/auth.ts";
+import {
+    createStorageKey,
+    decodeFileName,
+    MAX_ATTACHMENT_BYTES,
+    normalizeMimeType,
+    readLimitedUpload,
+    removeAttachmentFile,
+    toAttachmentDto,
+    writeAttachmentFile,
+} from "../../services/attachments.ts";
 import { createSignedEvent } from "../../services/federation.ts";
+import { sendToActors } from "../../services/hub.ts";
+import { loadAuthors, toMessageDto, type MessageRow } from "../../services/message-dto.ts";
 import { hasPermission, hasPermissionTx, PERMISSIONS } from "../../services/permissions.ts";
 
 const app = new Hono();
@@ -130,6 +142,140 @@ async function getChat(chatId: string): Promise<ChatRow | null> {
     `;
     return rows[0] ?? null;
 }
+
+// POST /v2/chats/:chatId/attachments
+app.post("/:chatId/attachments", async c => {
+    try {
+        const auth = await getAuthUser(c);
+        if (!auth) return c.json({ error: "Not authenticated" }, 401);
+
+        const chatId = c.req.param("chatId");
+        if (!isValidUuid(chatId)) return c.json({ error: "Invalid chat id" }, 400);
+
+        const chat = await getChat(chatId);
+        if (!chat) {
+            return c.json({ error: "Chat not found" }, 404);
+        }
+        if (!(await isSpaceMember(chat.space_id, auth.actor.id))) {
+            return c.json({ error: "Chat not found" }, 404);
+        }
+
+        const accountRows = await sql<{ email_verified_at: string | Date | null; moderation_status: number }[]>`
+            SELECT email_verified_at, moderation_status
+            FROM users
+            WHERE id = ${auth.user.id}::uuid
+            LIMIT 1
+        `;
+        const account = accountRows[0];
+        if (!account) return c.json({ error: "Not authenticated" }, 401);
+        if (account.moderation_status === 1) {
+            return c.json({ error: "Your account is limited. You cannot perform this action." }, 403);
+        }
+        if (
+            Deno.env.get("DISABLE_EMAIL_VERIFICATION")?.trim().toLowerCase() !== "true" &&
+            !account.email_verified_at
+        ) {
+            return c.json({ error: "Email verification required to send attachments" }, 403);
+        }
+
+        const [authors, members] = await Promise.all([
+            loadAuthors([auth.actor.id]),
+            sql<{ actor_id: string }[]>`
+                SELECT actor_id
+                FROM "v2".space_members
+                WHERE space_id = ${chat.space_id}::uuid
+                  AND membership_status = 'active'
+            `,
+        ]);
+
+        const contentType = c.req.header("content-type")?.split(";", 1)[0].trim().toLowerCase();
+        if (contentType !== "application/octet-stream") {
+            return c.json({ error: "Content-Type must be application/octet-stream" }, 415);
+        }
+
+        const upload = await readLimitedUpload(c.req.raw);
+        if (upload.tooLarge) {
+            return c.json({ error: `Attachments are limited to ${MAX_ATTACHMENT_BYTES / 1_000_000} MB` }, 413);
+        }
+        if (upload.bytes.length === 0) {
+            return c.json({ error: "Attachment body is required" }, 400);
+        }
+
+        const originalName = decodeFileName(c.req.header("x-file-name"));
+        const mimeType = normalizeMimeType(c.req.header("x-file-type"));
+
+        const messageId = crypto.randomUUID();
+        const attachmentId = crypto.randomUUID();
+        const storageKey = createStorageKey(originalName);
+
+        let message: MessageRow;
+        try {
+            await writeAttachmentFile(storageKey, upload.bytes);
+            const rows = await sql.begin(async tx => {
+                const inserted = await tx<MessageRow[]>`
+                    INSERT INTO "v2".messages (id, channel_id, author_actor_id, content)
+                    VALUES (
+                        ${messageId}::uuid,
+                        ${chatId}::uuid,
+                        ${auth.actor.id}::uuid,
+                        ''
+                    )
+                    RETURNING id, channel_id, author_actor_id, content, created_at, edited_at
+                `;
+                const created = inserted[0];
+                if (!created) throw new Error("Attachment message insert failed");
+
+                await tx`
+                    INSERT INTO "v2".attachments (
+                        id, message_id, uploader_actor_id, original_name, mime_type, size_bytes, storage_key
+                    )
+                    VALUES (
+                        ${attachmentId}::uuid,
+                        ${messageId}::uuid,
+                        ${auth.actor.id}::uuid,
+                        ${originalName},
+                        ${mimeType},
+                        ${upload.bytes.length},
+                        ${storageKey}
+                    )
+                `;
+
+                return created;
+            });
+            message = rows;
+        } catch (error) {
+            try {
+                await removeAttachmentFile(storageKey);
+            } catch (cleanupError) {
+                console.error("Could not remove failed attachment upload:", cleanupError);
+            }
+            throw error;
+        }
+
+        const attachment = toAttachmentDto({
+            id: attachmentId,
+            message_id: message.id,
+            original_name: originalName,
+            mime_type: mimeType,
+            size_bytes: upload.bytes.length,
+            storage_key: storageKey,
+            created_at: message.created_at,
+        });
+        const dto = toMessageDto(message, authors.get(auth.actor.id), [attachment]);
+
+        sendToActors(
+            members.map(member => member.actor_id),
+            "message.created",
+            dto,
+        );
+
+        c.header("Cache-Control", "no-store");
+        return c.json({ message: dto }, 201);
+    } catch (error) {
+        console.error("Attachment upload failed:", error);
+        return c.json({ error: "Attachment upload failed" }, 500);
+    }
+});
 
 // POST /v2/spaces/:spaceId/chats
 app.post("/spaces/:spaceId/chats", async c => {

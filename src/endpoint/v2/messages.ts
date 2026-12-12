@@ -1,69 +1,15 @@
 import { Hono } from "hono";
 import { sql } from "../../db/client.ts";
 import { getAuthUser } from "../../services/auth.ts";
+import { attachmentsByMessageIds } from "../../services/attachments.ts";
 import { sendToActors } from "../../services/hub.ts";
+import { loadAuthors, toMessageDto, type MessageRow } from "../../services/message-dto.ts";
 import { hasPermission, PERMISSIONS } from "../../services/permissions.ts";
 
 const app = new Hono();
 
-interface MessageRow {
-    id: string;
-    channel_id: string;
-    author_actor_id: string;
-    content: string;
-    created_at: string | Date;
-    edited_at: string | Date | null;
-}
-
-interface AuthorInfo {
-    username: string | null;
-    display_name: string | null;
-    host: string | null;
-}
-
 function isValidUuid(value: string): boolean {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
-// the client renders a sender name, so resolve the actors behind the rows
-async function loadAuthors(actorIds: string[]): Promise<Map<string, AuthorInfo>> {
-    const unique = [...new Set(actorIds)];
-    const map = new Map<string, AuthorInfo>();
-    if (unique.length === 0) return map;
-
-    const rows = await sql<{ id: string; username: string | null; display_name: string | null; host: string | null }[]>`
-        select a.id, a.username, a.display_name, a.host
-        from "v2".actors a
-        where a.id in ${sql(unique)}
-    `;
-
-    for (const row of rows) {
-        map.set(row.id, {
-            username: row.username,
-            display_name: row.display_name,
-            host: row.host,
-        });
-    }
-
-    return map;
-}
-
-function toMessageDto(row: MessageRow, author?: AuthorInfo) {
-    const address = author?.username
-        ? (author.host ? `${author.username}@${author.host}` : author.username)
-        : null;
-
-    return {
-        id: row.id,
-        chatId: row.channel_id,
-        authorActorId: row.author_actor_id,
-        authorUsername: author?.username ?? null,
-        authorDisplayName: author?.display_name ?? null,
-        authorAddress: address,
-        content: row.content,
-        createdAt: new Date(row.created_at).toISOString(),
-        editedAt: row.edited_at ? new Date(row.edited_at).toISOString() : null,
-    };
 }
 
 async function getChatSpace(chatId: string): Promise<string | null> {
@@ -186,8 +132,15 @@ app.get("/chats/:chatId", async c => {
         `;
 
         c.header("Cache-Control", "no-store");
-        const authors = await loadAuthors(rows.map(row => row.author_actor_id));
-        return c.json({ messages: rows.map(row => toMessageDto(row, authors.get(row.author_actor_id))) });
+        const [authors, attachments] = await Promise.all([
+            loadAuthors(rows.map(row => row.author_actor_id)),
+            attachmentsByMessageIds(rows.map(row => row.id)),
+        ]);
+        return c.json({
+            messages: rows.map(row =>
+                toMessageDto(row, authors.get(row.author_actor_id), attachments.get(row.id))
+            ),
+        });
     } catch (error) {
         console.error("Message list failed:", error);
         return c.json({ error: "Couldn't load messages" }, 500);
@@ -245,8 +198,11 @@ app.patch("/:messageId", async c => {
         const message = rows[0];
         if (!message) return c.json({ error: "Message not found" }, 404);
 
-        const authors = await loadAuthors([message.author_actor_id]);
-        const dto = toMessageDto(message, authors.get(message.author_actor_id));
+        const [authors, attachments] = await Promise.all([
+            loadAuthors([message.author_actor_id]),
+            attachmentsByMessageIds([message.id]),
+        ]);
+        const dto = toMessageDto(message, authors.get(message.author_actor_id), attachments.get(message.id));
 
         const members = await sql<{ actor_id: string }[]>`
             select actor_id from "v2".space_members
