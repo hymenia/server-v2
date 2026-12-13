@@ -1,8 +1,22 @@
+import { SERVER_DOMAIN, SERVER_ORIGIN } from "../config/server.ts";
 import { sql } from "../db/client.ts";
 
 export interface ActorRef {
     id: string;
     actor_uri: string;
+}
+
+export async function ensureLocalActor(user: { id: string; username: string }): Promise<void> {
+    await sql`
+        INSERT INTO "v2".actors (actor_uri, host, username, local_user_id)
+        VALUES (
+            ${SERVER_ORIGIN + "/actors/" + user.username},
+            ${SERVER_DOMAIN.toLowerCase()},
+            ${user.username},
+            ${user.id}::uuid
+        )
+        ON CONFLICT (local_user_id) DO NOTHING
+    `;
 }
 
 // remote actors are created on first contact
