@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { SERVER_DOMAIN, SERVER_ORIGIN } from "../../config/server.ts";
 import { sql } from "../../db/client.ts";
+import { ensureLocalActor } from "../../services/actors.ts";
 import { createAltchaChallenge, verifyAltchaPayload } from "../../services/altcha.ts";
 import { cookieHeader, findUser, hash, type PublicUser, readToken } from "../../services/auth.ts";
 import { createEmailVerification, verifyEmail } from "../../services/email.ts";
@@ -262,6 +263,7 @@ auth.post("/login", rateLimit({ bucket: "login", limit: 10, windowMs: 15 * 60 * 
             );
         }
 
+        await ensureLocalActor(user);
         const token = await createSession(c, user.id);
 
         c.header("Cache-Control", "no-store");

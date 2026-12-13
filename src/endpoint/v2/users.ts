@@ -5,10 +5,11 @@ import { getAuthUser } from "../../services/auth.ts";
 
 const app = new Hono();
 
-const GLOBAL_ROLES = new Set(["verified", "developer", "contributor"]);
+const GLOBAL_ROLES = new Set(["verified", "developer", "contributor", "glee"]);
 
 interface PublicUser {
     id: string;
+    actor_id: string | null;
     username: string;
     display_name: string | null;
     bio: string | null;
@@ -76,6 +77,7 @@ app.get("/:username", async c => {
             return c.json({
                 user: {
                     id: actor.id,
+                    actor_id: actor.id,
                     username: actor.username,
                     host: actor.host,
                     display_name: actor.display_name,
@@ -89,9 +91,20 @@ app.get("/:username", async c => {
         }
 
         const rows = await sql<PublicUser[]>`
-            SELECT id, username, display_name, bio, is_bot, global_roles, created_at
-            FROM users
-            WHERE username = ${username}
+            SELECT
+                u.id,
+                actor.id AS actor_id,
+                u.username,
+                u.display_name,
+                u.bio,
+                u.is_bot,
+                u.global_roles,
+                u.created_at
+            FROM users u
+            LEFT JOIN "v2".actors actor
+              ON actor.local_user_id = u.id
+             AND actor.is_active = TRUE
+            WHERE u.username = ${username}
             LIMIT 1
         `;
 

@@ -132,7 +132,7 @@ export function toAttachmentDto(row: AttachmentRow): AttachmentDto {
         name: row.original_name,
         mimeType: row.mime_type,
         size: Number(row.size_bytes),
-        url: `/v2/attachments/${row.id}`,
+        url: `/api/v2/attachments/${row.id}`,
     };
 }
 

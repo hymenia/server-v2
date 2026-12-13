@@ -69,6 +69,8 @@ async function routeEndpoints(app: Hono, dir: URL, base = ""): Promise<void> {
 
 await routeEndpoints(app, new URL("./endpoint/", import.meta.url));
 await routeEndpoints(app, new URL("./endpoint/v2/", import.meta.url), "/api");
+await routeEndpoints(app, new URL("./endpoint/v2/", import.meta.url), "/api/v2");
+await routeEndpoints(app, new URL("./endpoint/v2/", import.meta.url));
 
 const ws = new Hono<{ Variables: { auth: AuthUser } }>();
 
@@ -138,7 +140,7 @@ app.notFound(c => {
     return c.text("Not Found", 404);
 });
 
-const port = Number(Deno.env.get("PORT") ?? "9071");
+const port = Number(Deno.env.get("PORT") ?? "9070");
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`Invalid port: ${port}`);
