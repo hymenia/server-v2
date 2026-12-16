@@ -7,7 +7,13 @@ export type PresenceStatus = "Online" | "Inactive" | "Offline" | "Focus";
 const lastActivityAt = new Map<string, number>();
 const focusedActors = new Set<string>();
 const loadedPreferences = new Set<string>();
-const publishedStatuses = new Map<string, PresenceStatus>();
+
+const publishedStatuses = new Map<string, {
+    status: PresenceStatus;
+    customStatus: string | null;
+    customColour: string | null;
+}>();
+
 
 async function loadPreference(actorId: string): Promise<void> {
     if (loadedPreferences.has(actorId)) return;
@@ -52,28 +58,78 @@ async function sharedLocalActors(actorId: string): Promise<string[]> {
     return rows.map(row => row.actor_id);
 }
 
+
+async function getCustomPresence(actorId: string) {
+    const rows = await sql<{ status_text: string; colour: string }[]>`
+        SELECT status_text, colour
+        FROM "v2".actor_presence_custom
+        WHERE actor_id = ${actorId}::uuid
+        LIMIT 1
+    `;
+    return rows[0] ?? null;
+}
+
+
+
 async function publishStatus(actorId: string): Promise<void> {
     while (true) {
         const status = currentStatus(actorId);
-        if (publishedStatuses.get(actorId) === status) return;
-
         const recipients = await sharedLocalActors(actorId);
 
-        // something may have changed while we were fetching the recipients, so check again
         if (currentStatus(actorId) !== status) continue;
 
-        publishedStatuses.set(actorId, status);
-        sendToActors(recipients, "presence.updated", { actorId, status });
+        const customPresence = await getCustomPresence(actorId);
+
+        const newPresence = {
+            status,
+            customStatus: customPresence?.status_text ?? null,
+            customColour: customPresence?.colour ?? null
+        };
+
+        const previous = publishedStatuses.get(actorId);
+
+        if (
+            previous?.status === newPresence.status &&
+            previous?.customStatus === newPresence.customStatus &&
+            previous?.customColour === newPresence.customColour
+        ) return;
+
+        publishedStatuses.set(actorId, newPresence);
+
+        sendToActors(recipients, "presence.updated", {
+            actorId,
+            ...newPresence
+        });
+
         if (status === "Offline") publishedStatuses.delete(actorId);
         return;
     }
 }
 
-async function snapshotFor(actorId: string): Promise<{ actorId: string; status: PresenceStatus }[]> {
+
+
+async function snapshotFor(actorId: string): Promise<{
+    actorId: string;
+    status: PresenceStatus;
+    customStatus: string | null;
+    customColour: string | null;
+}[]> {
     const actors = await sharedLocalActors(actorId);
+
     await Promise.all(actors.filter(isActorConnected).map(loadPreference));
-    return actors.map(id => ({ actorId: id, status: currentStatus(id) }));
+
+    return await Promise.all(actors.map(async id => {
+        const customPresence = await getCustomPresence(id);
+
+        return {
+            actorId: id,
+            status: currentStatus(id),
+            customStatus: customPresence?.status_text ?? null,
+            customColour: customPresence?.colour ?? null
+        };
+    }));
 }
+
 
 export async function actorConnected(actorId: string, socket: WSContext): Promise<void> {
     if (!isActorConnected(actorId)) return;
@@ -137,8 +193,27 @@ export async function setPresencePreference(actorId: string, status: "Online" | 
     }
 }
 
-export async function getVisiblePresences(actorId: string): Promise<{ actorId: string; status: PresenceStatus }[]> {
+
+export async function getVisiblePresences(actorId: string): Promise<{
+    actorId: string;
+    status: PresenceStatus;
+    customStatus: string | null;
+    customColour: string | null;
+}[]> {
     return await snapshotFor(actorId);
+}
+
+
+export async function setCustomPresence(actorId: string, text: string, colour: string) {
+  await sql`
+    INSERT INTO "v2".actor_presence_custom (actor_id, status_text, colour)
+    VALUES (${actorId}::uuid, ${text}, ${colour})
+    ON CONFLICT (actor_id) DO UPDATE
+    SET status_text = EXCLUDED.status_text,
+    colour = EXCLUDED.colour,
+    updated_at = NOW()
+  `;
+  await publishStatus(actorId);
 }
 
 setInterval(() => {
